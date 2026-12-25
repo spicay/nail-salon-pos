@@ -70,7 +70,7 @@ export default function Cashier() {
   const [settings, setSettings] = useState(null)
   const [cart, setCart] = useState([])
   const [customerId, setCustomerId] = useState('')
-  const [discount, setDiscount] = useState(0)
+  const [discountPct, setDiscountPct] = useState(0)
   const [taxRate, setTaxRate] = useState(0)
   const [tips, setTips] = useState([{ staff_id: '', amount: 0 }])
   const [paymentMethod, setPaymentMethod] = useState('cash')
@@ -173,6 +173,8 @@ export default function Cashier() {
   }
 
   const subtotal = cart.reduce((sum, item) => sum + item.unitPrice * item.qty, 0)
+  // discount is entered in % and taken off the services subtotal (before tax)
+  const discount = Math.round(subtotal * Math.min(100, Math.max(0, Number(discountPct) || 0)) / 100)
   const taxAmount = (subtotal - discount) * (taxRate / 100)
   const total = subtotal - discount + taxAmount // tips are NOT part of the total
   // if the order has only one technician, the tip goes to them unless changed
@@ -274,11 +276,12 @@ export default function Cashier() {
         cashierName: staff?.full_name || '',
         createdAt: new Date(),
         proofCount: uploadedPaths.length,
+        discountPct: Number(discountPct) || 0,
         tipRows: tipRows.map(t => ({ name: staffList.find(s => s.id === t.staff_id)?.full_name || 'Therapist', amount: t.amount })),
       })
       photos.forEach(p => URL.revokeObjectURL(p.url))
       setPhotos([])
-      setCart([]); setCustomerId(''); setDiscount(0); setTips([{ staff_id: '', amount: 0 }])
+      setCart([]); setCustomerId(''); setDiscountPct(0); setTips([{ staff_id: '', amount: 0 }])
     } catch (e) {
       // sale was not saved: remove any photos already uploaded, keep the cart and photos on screen to retry
       if (!saved && uploadedPaths.length > 0) {
@@ -350,8 +353,15 @@ export default function Cashier() {
           ))}
 
           <div style={{ marginTop: 8 }}>
-            <label style={{ fontSize: 13, color: 'var(--muted)' }}>Discount (Rp)</label>
-            <input type="number" className="input" value={discount} onChange={e => setDiscount(Number(e.target.value) || 0)} style={{ marginBottom: 10, marginTop: 4 }} />
+            <label style={{ fontSize: 13, color: 'var(--muted)' }}>Discount (%)</label>
+            <input type="number" inputMode="decimal" min="0" max="100" step="any" className="input" value={discountPct}
+              onChange={e => setDiscountPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+              style={{ marginBottom: 10, marginTop: 4 }} />
+            {discount > 0 && (
+              <div style={{ fontSize: 12, color: 'var(--success)', marginTop: -4, marginBottom: 10 }}>
+                {discountPct}% off = -Rp {discount.toLocaleString('id-ID')}
+              </div>
+            )}
             <label style={{ fontSize: 13, color: 'var(--muted)' }}>Tip (Rp), kept separate from the total</label>
             {tips.map((t, idx) => (
               <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4, marginBottom: 8 }}>
@@ -437,7 +447,7 @@ export default function Cashier() {
 
           <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1.5px solid var(--ink)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 4 }}><span>Subtotal</span><span>Rp {subtotal.toLocaleString('id-ID')}</span></div>
-            {discount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 4 }}><span>Discount</span><span style={{ color: 'var(--success)' }}>-Rp {discount.toLocaleString('id-ID')}</span></div>}
+            {discount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 4 }}><span>Discount ({discountPct}%)</span><span style={{ color: 'var(--success)' }}>-Rp {discount.toLocaleString('id-ID')}</span></div>}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 4 }}><span>Tax ({taxRate}%)</span><span>Rp {taxAmount.toLocaleString('id-ID')}</span></div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18, fontWeight: 700, marginTop: 8 }}><span>Total</span><span>Rp {total.toLocaleString('id-ID')}</span></div>
             {tipTotal > 0 && (
@@ -569,7 +579,7 @@ function ReceiptModal({ receipt, settings, onClose }) {
     })
     L.push('')
     L.push('Subtotal: Rp ' + subtotal.toLocaleString('id-ID'))
-    if (receipt.discount_amount > 0) L.push('Diskon: -Rp ' + Number(receipt.discount_amount).toLocaleString('id-ID'))
+    if (receipt.discount_amount > 0) L.push('Diskon' + (receipt.discountPct > 0 ? ' (' + receipt.discountPct + '%)' : '') + ': -Rp ' + Number(receipt.discount_amount).toLocaleString('id-ID'))
     if (receipt.tax_amount > 0) L.push('Pajak: Rp ' + Number(receipt.tax_amount).toLocaleString('id-ID'))
     L.push('*TOTAL: Rp ' + Number(receipt.total_amount).toLocaleString('id-ID') + '*')
     if (receipt.tipRows && receipt.tipRows.length > 0) {
@@ -618,7 +628,7 @@ function ReceiptModal({ receipt, settings, onClose }) {
       ))}
       <div style={{ borderTop: '1px dashed #000', margin: '4px 0' }} />
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 2 }}><span>Subtotal</span><span>Rp {subtotal.toLocaleString('id-ID')}</span></div>
-      {receipt.discount_amount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 2 }}><span>Diskon</span><span>-Rp {Number(receipt.discount_amount).toLocaleString('id-ID')}</span></div>}
+      {receipt.discount_amount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 2 }}><span>Diskon{receipt.discountPct > 0 ? ` (${receipt.discountPct}%)` : ''}</span><span>-Rp {Number(receipt.discount_amount).toLocaleString('id-ID')}</span></div>}
       {receipt.tax_amount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 2 }}><span>Pajak</span><span>Rp {Number(receipt.tax_amount).toLocaleString('id-ID')}</span></div>}
       <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 13, marginTop: 4, paddingTop: 4, borderTop: '1px solid #000' }}>
         <span>TOTAL</span><span>Rp {Number(receipt.total_amount).toLocaleString('id-ID')}</span>
