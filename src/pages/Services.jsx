@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 
+// The only categories that can be chosen
+const CATEGORIES = [
+  { value: 'manicure', label: 'Manicure' },
+  { value: 'add_on', label: 'Add-on' },
+  { value: 'nail_art', label: 'Nail Art' },
+  { value: 'nail_removal', label: 'Nail Removal' },
+]
+
 const BLANK = { name: '', category: 'manicure', price: 0, duration_minutes: 30, description: '' }
+
+function prettyCategory(value) {
+  return String(value || 'other').replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase())
+}
 
 export default function Services() {
   const [list, setList] = useState([])
@@ -31,6 +43,9 @@ export default function Services() {
 
   async function save() {
     if (!form.name || !form.price) { alert('Service name and price are required'); return }
+    if (!CATEGORIES.some(c => c.value === form.category)) {
+      alert('Please choose a category: Manicure, Add-on, Nail Art or Nail Removal.'); return
+    }
     if (editingId) {
       const { error } = await supabase.from('services').update(form).eq('id', editingId)
       if (error) { alert(error.message); return }
@@ -55,6 +70,9 @@ export default function Services() {
     return acc
   }, {})
 
+  // a service saved under a category that no longer exists
+  const categoryIsOld = !CATEGORIES.some(c => c.value === form.category)
+
   return (
     <div>
       <div className="page-header">
@@ -64,7 +82,12 @@ export default function Services() {
 
       {Object.entries(grouped).map(([cat, items]) => (
         <div key={cat} className="card" style={{ marginBottom: 18 }}>
-          <h3 style={{ marginBottom: 14, textTransform: 'capitalize' }}>{cat.replace('_', ' ')}</h3>
+          <h3 style={{ marginBottom: 14 }}>
+            {prettyCategory(cat)}
+            {!CATEGORIES.some(c => c.value === cat) && (
+              <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--danger)', marginLeft: 8 }}>old category: tap Edit to move these</span>
+            )}
+          </h3>
           <table>
             <thead><tr><th>Service</th><th>Price</th><th>Duration</th><th>Description</th><th></th></tr></thead>
             <tbody>
@@ -97,13 +120,10 @@ export default function Services() {
 
             <label style={{ fontSize: 13, color: 'var(--muted)' }}>Category</label>
             <select className="input" style={{ marginTop: 4, marginBottom: 10 }} value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}>
-              <option value="manicure">Manicure</option>
-              <option value="pedicure">Pedicure</option>
-              <option value="gel">Gel</option>
-              <option value="acrylic">Acrylic</option>
-              <option value="nail_art">Nail Art</option>
-              <option value="add_on">Add-on</option>
-              <option value="other">Other</option>
+              {categoryIsOld && (
+                <option value={form.category}>{prettyCategory(form.category)} (old category, please choose a new one)</option>
+              )}
+              {CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
 
             <div style={{ display: 'flex', gap: 10, marginBottom: 10 }}>
@@ -117,7 +137,7 @@ export default function Services() {
               </div>
             </div>
 
-            <label style={{ fontSize: 13, color: 'var(--muted)' }}>Description / Notes (optional)</label>
+            <label style={{ fontSize: 13, color: 'var(--muted)' }}>Description / Notes (optional, shown under the service name in the Cashier)</label>
             <textarea className="input" rows={3} style={{ marginTop: 4, marginBottom: 16 }} placeholder="e.g. includes cuticle care, nail shaping, top coat..." value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
 
             <div style={{ display: 'flex', gap: 10 }}>
