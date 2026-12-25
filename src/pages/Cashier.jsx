@@ -307,6 +307,7 @@ export default function Cashier() {
                 {list.map(s => (
                   <button key={s.id} onClick={() => addService(s)} className="card" style={{ textAlign: 'left', padding: 14 }}>
                     <div style={{ fontWeight: 600, fontSize: 14.5 }}>{s.name}</div>
+                    {s.description && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3, lineHeight: 1.35 }}>{s.description}</div>}
                     <div style={{ color: 'var(--rose)', fontWeight: 600, marginTop: 4 }}>Rp {Number(s.price).toLocaleString('id-ID')}</div>
                   </button>
                 ))}
