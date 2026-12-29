@@ -71,6 +71,12 @@ export default function Cashier() {
   const [cart, setCart] = useState([])
   const [customerId, setCustomerId] = useState('')
   const [discountPct, setDiscountPct] = useState(0)
+  const [discountNote, setDiscountNote] = useState('')
+  const [discountApprover, setDiscountApprover] = useState(null) // owner who approved (when staff is not the owner)
+  const [showOwnerPin, setShowOwnerPin] = useState(false)
+  const [ownerPin, setOwnerPin] = useState('')
+  const [ownerPinError, setOwnerPinError] = useState('')
+  const [ownerPinBusy, setOwnerPinBusy] = useState(false)
   const [taxRate, setTaxRate] = useState(0)
   const [tips, setTips] = useState([{ staff_id: '', amount: 0 }])
   const [paymentMethod, setPaymentMethod] = useState('cash')
@@ -135,6 +141,21 @@ export default function Cashier() {
     setTips(t => t.filter((_, i) => i !== idx))
   }
 
+  // ----- owner approval for discounts -----
+  async function unlockDiscount() {
+    if (!ownerPin) return
+    setOwnerPinBusy(true); setOwnerPinError('')
+    await ensureDeviceSession()
+    const { data, error } = await supabase.from('staff').select('id, full_name')
+      .eq('pin_code', ownerPin).eq('role', 'owner').eq('active', true).limit(1)
+    setOwnerPinBusy(false)
+    if (error || !data || data.length === 0) { setOwnerPinError('Wrong owner PIN.'); setOwnerPin(''); return }
+    setDiscountApprover(data[0]); setShowOwnerPin(false); setOwnerPin('')
+  }
+  function lockDiscount() {
+    setDiscountApprover(null); setDiscountPct(0); setDiscountNote('')
+  }
+
   // ----- proof of work photos -----
   async function addPhotos(fileList, source) {
     const files = Array.from(fileList || [])
@@ -175,6 +196,10 @@ export default function Cashier() {
   const subtotal = cart.reduce((sum, item) => sum + item.unitPrice * item.qty, 0)
   // discount is entered in % and taken off the services subtotal (before tax)
   const discount = Math.round(subtotal * Math.min(100, Math.max(0, Number(discountPct) || 0)) / 100)
+  // only the owner can give a discount (directly, or by typing the owner PIN)
+  const isOwner = staff?.role === 'owner'
+  const discountUnlocked = isOwner || !!discountApprover
+  const discountApproverId = isOwner ? staff?.id : discountApprover?.id
   const taxAmount = (subtotal - discount) * (taxRate / 100)
   const total = subtotal - discount + taxAmount // tips are NOT part of the total
   // if the order has only one technician, the tip goes to them unless changed
@@ -195,6 +220,10 @@ export default function Cashier() {
     if (proofMissing) {
       alert('Proof of work is required.\nPlease add at least 1 photo of the finished nails before completing the sale.')
       return
+    }
+    if (discount > 0) {
+      if (!discountUnlocked) { alert('Only the owner can apply a discount.'); return }
+      if (!discountNote.trim()) { alert('Please write the reason for the discount. It will be printed on the receipt.'); return }
     }
     if (tipRows.some(t => !t.staff_id)) {
       alert('Please choose which therapist receives the tip.')
@@ -223,6 +252,7 @@ export default function Cashier() {
         customer_id: customerId || null,
         cashier_id: staff?.id,
         subtotal, discount_amount: discount, tax_amount: taxAmount,
+        ...(discount > 0 ? { discount_percent: Number(discountPct), discount_note: discountNote.trim(), discount_approved_by: discountApproverId || null } : {}),
         tip_amount: tipTotal, total_amount: total,
         payment_method: paymentMethod,
       }).select().single()
@@ -277,11 +307,12 @@ export default function Cashier() {
         createdAt: new Date(),
         proofCount: uploadedPaths.length,
         discountPct: Number(discountPct) || 0,
+        discountNote: discount > 0 ? discountNote.trim() : '',
         tipRows: tipRows.map(t => ({ name: staffList.find(s => s.id === t.staff_id)?.full_name || 'Therapist', amount: t.amount })),
       })
       photos.forEach(p => URL.revokeObjectURL(p.url))
       setPhotos([])
-      setCart([]); setCustomerId(''); setDiscountPct(0); setTips([{ staff_id: '', amount: 0 }])
+      setCart([]); setCustomerId(''); setDiscountPct(0); setDiscountNote(''); setDiscountApprover(null); setTips([{ staff_id: '', amount: 0 }])
     } catch (e) {
       // sale was not saved: remove any photos already uploaded, keep the cart and photos on screen to retry
       if (!saved && uploadedPaths.length > 0) {
@@ -353,14 +384,38 @@ export default function Cashier() {
           ))}
 
           <div style={{ marginTop: 8 }}>
-            <label style={{ fontSize: 13, color: 'var(--muted)' }}>Discount (%)</label>
-            <input type="number" inputMode="decimal" min="0" max="100" step="any" className="input" value={discountPct}
-              onChange={e => setDiscountPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
-              style={{ marginBottom: 10, marginTop: 4 }} />
-            {discount > 0 && (
-              <div style={{ fontSize: 12, color: 'var(--success)', marginTop: -4, marginBottom: 10 }}>
-                {discountPct}% off = -Rp {discount.toLocaleString('id-ID')}
-              </div>
+            {discountUnlocked ? (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <label style={{ fontSize: 13, color: 'var(--muted)' }}>Discount (%)</label>
+                  {!isOwner && (
+                    <button onClick={lockDiscount} style={{ fontSize: 12, color: 'var(--muted)', cursor: 'pointer' }}>Lock again</button>
+                  )}
+                </div>
+                <input type="number" inputMode="decimal" min="0" max="100" step="any" className="input" value={discountPct}
+                  onChange={e => setDiscountPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                  style={{ marginBottom: 10, marginTop: 4 }} />
+                {discount > 0 && (
+                  <>
+                    <div style={{ fontSize: 12, color: 'var(--success)', marginTop: -4, marginBottom: 10 }}>
+                      {discountPct}% off = -Rp {discount.toLocaleString('id-ID')}
+                    </div>
+                    <label style={{ fontSize: 13, color: 'var(--muted)' }}>Reason for discount (printed on the receipt) *</label>
+                    <input className="input" maxLength={80} value={discountNote}
+                      onChange={e => setDiscountNote(e.target.value)}
+                      placeholder="e.g. Birthday treat, loyal customer"
+                      style={{ marginBottom: 10, marginTop: 4 }} />
+                  </>
+                )}
+                {!isOwner && discountApprover && (
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: -4, marginBottom: 10 }}>Approved by {discountApprover.full_name}</div>
+                )}
+              </>
+            ) : (
+              <button className="btn btn-ghost" style={{ width: '100%', background: 'white', marginBottom: 10, fontSize: 13 }}
+                onClick={() => setShowOwnerPin(true)}>
+                🔒 Discount (owner PIN required)
+              </button>
             )}
             <label style={{ fontSize: 13, color: 'var(--muted)' }}>Tip (Rp), kept separate from the total</label>
             {tips.map((t, idx) => (
@@ -471,6 +526,26 @@ export default function Cashier() {
         </div>
       </div>
 
+      {showOwnerPin && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 90 }}>
+          <div className="card" style={{ width: 340 }}>
+            <h3 style={{ marginBottom: 6 }}>Owner approval</h3>
+            <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12 }}>Enter the owner PIN to give a discount on this order.</p>
+            <input type="password" inputMode="numeric" autoFocus className="input" placeholder="Owner PIN" value={ownerPin}
+              onChange={e => setOwnerPin(e.target.value.replace(/\D/g, ''))}
+              onKeyDown={e => { if (e.key === 'Enter') unlockDiscount() }} />
+            {ownerPinError && <div style={{ color: 'var(--danger)', fontSize: 13, marginTop: 8 }}>{ownerPinError}</div>}
+            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+              <button className="btn btn-ghost" style={{ flex: 1 }}
+                onClick={() => { setShowOwnerPin(false); setOwnerPin(''); setOwnerPinError('') }}>Cancel</button>
+              <button className="btn btn-accent" style={{ flex: 1 }} disabled={ownerPinBusy || !ownerPin} onClick={unlockDiscount}>
+                {ownerPinBusy ? 'Checking…' : 'Unlock'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {receipt && <ReceiptModal receipt={receipt} settings={settings} onClose={() => setReceipt(null)} />}
     </div>
   )
@@ -580,6 +655,7 @@ function ReceiptModal({ receipt, settings, onClose }) {
     L.push('')
     L.push('Subtotal: Rp ' + subtotal.toLocaleString('id-ID'))
     if (receipt.discount_amount > 0) L.push('Diskon' + (receipt.discountPct > 0 ? ' (' + receipt.discountPct + '%)' : '') + ': -Rp ' + Number(receipt.discount_amount).toLocaleString('id-ID'))
+    if (receipt.discount_amount > 0 && receipt.discountNote) L.push('Ket. diskon: ' + receipt.discountNote)
     if (receipt.tax_amount > 0) L.push('Pajak: Rp ' + Number(receipt.tax_amount).toLocaleString('id-ID'))
     L.push('*TOTAL: Rp ' + Number(receipt.total_amount).toLocaleString('id-ID') + '*')
     if (receipt.tipRows && receipt.tipRows.length > 0) {
@@ -629,6 +705,7 @@ function ReceiptModal({ receipt, settings, onClose }) {
       <div style={{ borderTop: '1px dashed #000', margin: '4px 0' }} />
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 2 }}><span>Subtotal</span><span>Rp {subtotal.toLocaleString('id-ID')}</span></div>
       {receipt.discount_amount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 2 }}><span>Diskon{receipt.discountPct > 0 ? ` (${receipt.discountPct}%)` : ''}</span><span>-Rp {Number(receipt.discount_amount).toLocaleString('id-ID')}</span></div>}
+      {receipt.discount_amount > 0 && receipt.discountNote && <div style={{ fontSize: 10, color: '#444', fontStyle: 'italic', marginBottom: 3 }}>Ket: {receipt.discountNote}</div>}
       {receipt.tax_amount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 2 }}><span>Pajak</span><span>Rp {Number(receipt.tax_amount).toLocaleString('id-ID')}</span></div>}
       <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 13, marginTop: 4, paddingTop: 4, borderTop: '1px solid #000' }}>
         <span>TOTAL</span><span>Rp {Number(receipt.total_amount).toLocaleString('id-ID')}</span>
