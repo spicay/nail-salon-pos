@@ -496,7 +496,12 @@ function ReviewModal({ review, serviceMap, staffMap, customerMap, onClose, onZoo
           <div style={{ marginTop: 16, padding: 14, background: '#f7f3ee', borderRadius: 9 }}>
             <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 8 }}>Calculation check</div>
             {line('Items added up', rp(itemsSum))}
-            {discount > 0 && line('Discount', '-' + rp(discount))}
+            {discount > 0 && line('Discount' + (t.discount_percent ? ` (${Number(t.discount_percent)}%)` : ''), '-' + rp(discount))}
+            {discount > 0 && t.discount_note && (
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 4 }}>
+                Reason: {t.discount_note}{t.discount_approved_by ? ` · approved by ${staffMap[t.discount_approved_by] || 'owner'}` : ''}
+              </div>
+            )}
             {tax > 0 && line('Tax', rp(tax))}
             <div style={{ borderTop: '1px solid var(--line)', margin: '8px 0' }} />
             {line('Total it should be', rp(calcTotal), true)}
